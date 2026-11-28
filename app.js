@@ -244,3 +244,107 @@ if (!loader || reduced || seen) {
   requestAnimationFrame(step);
   setTimeout(finish, 4500); // never trap a visitor behind the loader
 }
+
+// ---------- Page loop: keep scrolling past either end to reach the next / previous page ----------
+// Products (home) → Work → Capabilities → Studio → Contact → Products, in both directions.
+const LOOP = [
+  { file: 'index.html', name: 'Products' },
+  { file: 'work.html', name: 'Work' },
+  { file: 'capabilities.html', name: 'Capabilities' },
+  { file: 'studio.html', name: 'Studio' },
+  { file: 'contact.html', name: 'Contact' },
+];
+const here = LOOP.findIndex((p) => (location.pathname.split('/').pop() || 'index.html') === p.file);
+if (here >= 0) {
+  const next = LOOP[(here + 1) % LOOP.length], prev = LOOP[(here - 1 + LOOP.length) % LOOP.length];
+  // Arriving backwards (from scrolling up on the next page): start at this page's end.
+  let arriveEnd = false;
+  try { arriveEnd = sessionStorage.getItem('mv-loop-end') === '1'; sessionStorage.removeItem('mv-loop-end'); } catch { /* storage blocked */ }
+  if (arriveEnd) {
+    const maxY0 = () => document.documentElement.scrollHeight - window.innerHeight;
+    const toEnd = () => {
+      if (window.scrollY >= maxY0() - 2) return;
+      if (lenis) { lenis.resize?.(); lenis.scrollTo('bottom', { immediate: true, force: true }); }
+      window.scrollTo(0, maxY0());
+    };
+    // The page can grow while fonts, images and the form settle (and smooth scroll re-measures late):
+    // keep it pinned to the end for a few seconds, or until the visitor moves.
+    const pin = setInterval(toEnd, 100);
+    const stop = () => { clearInterval(pin); ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach((t) => window.removeEventListener(t, stop)); };
+    ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach((t) => window.addEventListener(t, stop, { passive: true }));
+    setTimeout(stop, 3000);
+    toEnd();
+  }
+
+  const cue = document.createElement('div');
+  cue.className = 'loop-cue';
+  cue.setAttribute('aria-hidden', 'true');
+  cue.innerHTML = '<span class="loop-k"></span><b class="loop-name"></b><i class="loop-bar"><i></i></i>';
+  document.body.append(cue);
+  const cueK = cue.querySelector('.loop-k'), cueName = cue.querySelector('.loop-name'), cueFill = cue.querySelector('.loop-bar i');
+
+  const WHEEL_NEED = 900;              // px of extra wheel travel past the edge
+  const TOUCH_NEED = 160;                // px of pull past the edge on touch screens
+  let push = 0, dir = 0, idleT = 0, going = false;
+  let armed = false, armT = 0;           // wait for a fresh gesture after arriving, so one long flick never skips two pages
+  const arm = () => { clearTimeout(armT); armT = setTimeout(() => { armed = true; }, 450); };
+  arm();
+
+  const maxY = () => document.documentElement.scrollHeight - window.innerHeight;
+  const atEnd = () => window.scrollY >= maxY() - 4;
+  const atTop = () => window.scrollY <= 4;
+  const blocked = (t) => root.classList.contains('menu-open') || (t instanceof Element && t.closest('textarea, .loc-hints, input, select'));
+
+  function show(p) {
+    const target = dir > 0 ? next : prev;
+    cue.classList.toggle('up', dir < 0);
+    cueK.textContent = dir > 0 ? 'Keep scrolling · Next' : 'Keep scrolling · Back to';
+    cueName.textContent = target.name;
+    cueFill.style.transform = `scaleX(${p})`;
+    cue.classList.toggle('on', p > 0.04);
+    if (p >= 1) go(target);
+  }
+  function reset() { push = 0; dir = 0; cue.classList.remove('on'); cueFill.style.transform = 'scaleX(0)'; }
+  function go(target) {
+    if (going) return;
+    going = true;
+    try { if (dir < 0) sessionStorage.setItem('mv-loop-end', '1'); } catch { /* storage blocked */ }
+    root.classList.add('leaving');
+    setTimeout(() => { location.href = target.file; }, reduced ? 0 : 520);
+  }
+  function feed(d, need) {
+    const want = d > 0 ? 1 : -1;
+    if ((want > 0 && !atEnd()) || (want < 0 && !atTop())) { reset(); return; }
+    if (dir !== want) { push = 0; dir = want; }
+    push = Math.max(0, push + Math.abs(d));
+    show(Math.min(1, push / need));
+    clearTimeout(idleT);
+    idleT = setTimeout(() => { if (!going) reset(); }, 700); // let go and it springs back
+  }
+
+  window.addEventListener('wheel', (e) => {
+    if (going || blocked(e.target)) return;
+    if (!armed) { arm(); return; }
+    const d = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+    if (d) feed(d, WHEEL_NEED);
+  }, { passive: true });
+
+  let ty = null, tStartEdge = 0;
+  window.addEventListener('touchstart', (e) => {
+    if (going || blocked(e.target) || e.touches.length !== 1) { ty = null; return; }
+    ty = e.touches[0].clientY;
+    tStartEdge = atEnd() ? 1 : atTop() ? -1 : 0; // the pull counts only if the touch began at an edge
+    armed = true;
+  }, { passive: true });
+  window.addEventListener('touchmove', (e) => {
+    if (ty == null || !tStartEdge || going) return;
+    const pulled = ty - e.touches[0].clientY; // > 0: finger moves up = scrolling down
+    if (Math.sign(pulled) !== tStartEdge) { reset(); return; }
+    const want = tStartEdge;
+    if ((want > 0 && !atEnd()) || (want < 0 && !atTop())) { reset(); return; }
+    dir = want; push = Math.abs(pulled);
+    show(Math.min(1, push / TOUCH_NEED));
+  }, { passive: true });
+  window.addEventListener('touchend', () => { ty = null; if (!going) reset(); }, { passive: true });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { going = false; reset(); arm(); } });
+}
