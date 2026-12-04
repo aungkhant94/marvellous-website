@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Arcade">
+  <!-- Arcade: a row of arches (an arcade, in architecture); the centre arch carries a node for code flow. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5">
+    <path d="M8 53 V35 A7 7 0 0 1 22 35 V53" stroke="#EDEAE3"/>
+    <path d="M42 53 V35 A7 7 0 0 1 56 35 V53" stroke="#EDEAE3"/>
+    <path d="M22 53 V27 A10 10 0 0 1 42 27 V53" stroke="#D4A24C"/>
+    <path d="M5 54.5 H59" stroke="#EDEAE3"/>
+    <path d="M32 17 V12" stroke="#D4A24C"/>
+  </g>
+  <circle cx="32" cy="40" r="3.6" fill="#D4A24C"/>
+</svg>
